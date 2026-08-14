@@ -1,4 +1,4 @@
-// GDI-like canvas effect + Bytebeat audio engine
+// GDI-like canvas effect + Bytebeat audio engine (SPIRAL effect)
 const canvas = document.getElementById('canvas');
 const ctx = canvas.getContext('2d', { alpha: false });
 const formulaInput = document.getElementById('formula');
@@ -21,6 +21,8 @@ resize();
 
 // GDI-ish draw (kept concise for clarity)
 let tVis = 0;
+let spiralPhase = 0;
+
 function drawScanlines() {
   const height = canvas.height / (window.devicePixelRatio || 1);
   ctx.save();
@@ -34,10 +36,63 @@ function drawScanlines() {
 
 function px(x) { return Math.round(x) + 0.5; }
 
+function drawSpiral(cx, cy, size, turns) {
+  // Parametric spiral: r = k * theta
+  // Draw a smooth stroked path approximating a spiral, with GDI-like crisp outline + glow
+  const k = size / (turns * Math.PI * 2);
+  const maxTheta = turns * Math.PI * 2;
+  const steps = Math.max(120, Math.floor(turns * 120));
+  ctx.save();
+  // glow
+  ctx.lineWidth = 8;
+  ctx.strokeStyle = 'rgba(60,140,255,0.08)';
+  ctx.shadowColor = 'rgba(60,140,255,0.18)';
+  ctx.shadowBlur = 18;
+  ctx.beginPath();
+  for (let i = 0; i <= steps; i++) {
+    const t = (i / steps) * maxTheta;
+    const r = k * t;
+    const x = cx + Math.cos(t + spiralPhase) * r;
+    const y = cy + Math.sin(t + spiralPhase) * r;
+    if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+  }
+  ctx.stroke();
+  ctx.restore();
+
+  // sharp center stroke
+  ctx.save();
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = 'rgba(200,230,255,0.95)';
+  ctx.shadowBlur = 0;
+  ctx.beginPath();
+  for (let i = 0; i <= steps; i++) {
+    const t = (i / steps) * maxTheta;
+    const r = k * t;
+    const x = px(cx + Math.cos(t + spiralPhase) * r);
+    const y = px(cy + Math.sin(t + spiralPhase) * r);
+    if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+  }
+  ctx.stroke();
+  ctx.restore();
+
+  // optional small dots along the spiral to simulate 'pixel' GDI look
+  ctx.save();
+  for (let i = 0; i <= steps; i += Math.max(2, Math.floor(steps / 40))) {
+    const t = (i / steps) * maxTheta;
+    const r = k * t;
+    const x = Math.round(cx + Math.cos(t + spiralPhase) * r);
+    const y = Math.round(cy + Math.sin(t + spiralPhase) * r);
+    ctx.fillStyle = `rgba(${80 + (i % 120)}, ${150 - (i % 100)}, ${255 - (i % 60)}, 0.9)`;
+    ctx.fillRect(x - 1, y - 1, 2, 2);
+  }
+  ctx.restore();
+}
+
 function draw() {
   const w = canvas.width / (window.devicePixelRatio || 1);
   const h = canvas.height / (window.devicePixelRatio || 1);
   tVis += 0.016;
+  spiralPhase += 0.004; // slow rotation
 
   const g = ctx.createLinearGradient(0, 0, w, h);
   g.addColorStop(0, '#0b0b0f');
@@ -47,8 +102,8 @@ function draw() {
 
   const grad = ctx.createRadialGradient(w * 0.5 + Math.sin(tVis) * w * 0.25, h * 0.45 + Math.cos(tVis * 0.8) * h * 0.12, 10,
                                         w * 0.5, h * 0.5, Math.max(w, h));
-  grad.addColorStop(0, 'rgba(80,160,255,0.08)');
-  grad.addColorStop(0.4, 'rgba(80,160,255,0.025)');
+  grad.addColorStop(0, 'rgba(80,160,255,0.06)');
+  grad.addColorStop(0.4, 'rgba(80,160,255,0.02)');
   grad.addColorStop(1, 'rgba(0,0,0,0)');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, w, h);
@@ -79,28 +134,16 @@ function draw() {
   ctx.textBaseline = 'top';
   ctx.shadowColor = 'rgba(30,60,100,0.35)';
   ctx.shadowBlur = 8;
-  ctx.fillText('GDI-like Effect + Bytebeat', px(boxX + 18), px(boxY + 18));
+  ctx.fillText('GDI-like Spiral + Bytebeat', px(boxX + 18), px(boxY + 18));
   ctx.restore();
 
-  // animated color blocks
-  ctx.save();
-  const blockX = w * 0.5 - 120;
-  const blockY = h * 0.6;
-  for (let i = 0; i < 12; i++) {
-    for (let j = 0; j < 6; j++) {
-      const hue = Math.round((i * 12 + j * 3 + tVis * 30) % 360);
-      ctx.fillStyle = `hsl(${hue} 70% 55% / 0.9)`;
-      const size = 12;
-      const x = Math.round(blockX + i * (size + 4));
-      const y = Math.round(blockY + j * (size + 4) + Math.sin(tVis + i * 0.25 + j * 0.15) * 4);
-      ctx.fillRect(x, y, size, size);
-      ctx.strokeStyle = 'rgba(0,0,0,0.25)';
-      ctx.lineWidth = 1;
-      ctx.strokeRect(x + 0.5, y + 0.5, size - 1, size - 1);
-    }
-  }
-  ctx.restore();
+  // draw a spiral on the right-hand side
+  const spiralSize = Math.min(w, h) * 0.38;
+  const spiralCx = w * 0.78;
+  const spiralCy = h * 0.45;
+  drawSpiral(spiralCx, spiralCy, spiralSize, 5);
 
+  // subtle scanlines
   drawScanlines();
 
   // status
@@ -123,19 +166,12 @@ let t = 0;
 let playing = false;
 
 function compileFormula(str) {
-  // str should be expression in 't' returning integer 0-255 or any integer; we'll mask & 255
-  // using Function constructor to evaluate faster than eval. It's executed in user's browser.
   try {
-    // Sanitize in the sense we only allow characters typical in expressions:
-    // digits, whitespace, arithmetic, bitwise, parentheses, t, ., /, %
-    // But we can't fully secure Function usage here — it's client-side in the page.
     const allowed = /^[0-9t\s+\-*/%&|^()<>~?:\.]+$/i;
     if (!allowed.test(str)) {
       console.warn('Formula contains unexpected characters — still compiling (be careful).');
     }
-    // build a function that returns a number. We'll ensure we coerce to integer.
     const fn = new Function('t', 'return (' + str + ')|0;');
-    // test
     const test = fn(0);
     if (typeof test !== 'number') throw new Error('Not a number');
     return fn;
@@ -148,34 +184,27 @@ function compileFormula(str) {
 function startBytebeat() {
   if (playing) return;
   const sampleRate = parseInt(srSelect.value, 10) || 44100;
-  // create audio context if needed
   audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
-  // ScriptProcessorNode fallback (bufferSize 4096)
   const bufferSize = 4096;
   scriptNode = audioCtx.createScriptProcessor(bufferSize, 0, 1);
   const formulaStr = formulaInput.value.trim() || '(t*(t>>5|t>>8))';
   const fn = compileFormula(formulaStr);
   if (!fn) return;
   bytebeatFn = fn;
-  // set base t to 0 on play
   t = 0;
-  const baseRate = sampleRate; // desired bytebeat sample rate (we treat t increment at baseRate)
-  // ratio to output audio sampleRate
+  const baseRate = sampleRate;
   const ratio = baseRate / audioCtx.sampleRate;
 
   scriptNode.onaudioprocess = function(e) {
     const out = e.outputBuffer.getChannelData(0);
     for (let i = 0; i < out.length; i++) {
-      // compute source-sample index for bytebeat formula
-      // Using integer t_src incrementing by 1 per baseRate sample
       const t_src = Math.floor(t);
       let v = 0;
       try {
-        v = bytebeatFn(t_src) & 255; // classic bytebeat uses 0..255
+        v = bytebeatFn(t_src) & 255;
       } catch (err) {
         v = 0;
       }
-      // convert 0..255 to -1..1
       out[i] = (v / 128.0) - 1.0;
       t += ratio;
     }
@@ -184,7 +213,6 @@ function startBytebeat() {
   playing = true;
   playBtn.disabled = true;
   stopBtn.disabled = false;
-  // resume in case of suspended context (required by browsers)
   if (audioCtx.state === 'suspended' && audioCtx.resume) audioCtx.resume();
 }
 
@@ -211,10 +239,8 @@ presets.addEventListener('change', () => {
   if (presets.value) formulaInput.value = presets.value;
 });
 
-// Stop initially
 stopBtn.disabled = true;
 
-// Simple reload via gamepad "Y" or keyboard "r"
 window.addEventListener('keydown', (e) => { if (e.key === 'r' || e.key === 'R') location.reload(); });
 window.addEventListener('gamepadconnected', () => {
   (function poll() {
