@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Xbox GDI Simulation</title>
+    <style>
+        body, html { margin: 0; padding: 0; overflow: hidden; background: #000; width: 100%; height: 100%; }
+        canvas { display: block; width: 100vw; height: 100vh; transform-origin: center; }
+        #startBtn {
+            position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+            padding: 20px 40px; font-size: 24px; background: #107c10; color: white;
+            border: none; border-radius: 5px; cursor: pointer; font-family: sans-serif;
+        }
+    </style>
+</head>
+<body>
+
+    <button id="startBtn">START GDI EFFECT</button>
+    <canvas id="gdiCanvas"></canvas>
+
+<script>
+const canvas = document.getElementById('gdiCanvas');
+const ctx = canvas.getContext('2d');
+const startBtn = document.getElementById('startBtn');
+
+let t = 0;
+let startTime = 0;
+let audioCtx = null;
+let scriptNode = null;
+let animationFrameId = null;
+
+// Rainbow colors list for Phase 2 (Changes every 1 second)
+const rainbowColors = ['#FF0000', '#FF7F00', '#FFFF00', '#00FF00', '#0000FF', '#4B0082', '#9400D3'];
+
+function resize() {
+    canvas.width = window.innerWidth;
+    canvas.height = window.innerHeight;
+}
+window.addEventListener('resize', resize);
+resize();
+
+startBtn.addEventListener('click', () => {
+    startBtn.style.display = 'none';
+    startTime = Date.now();
+    initAudio();
+    loop();
+});
+
+function initAudio() {
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 8000 });
+    // Create an audio generator node for Bytebeat
+    scriptNode = audioCtx.createScriptProcessor(4096, 0, 1);
+    
+    scriptNode.onaudioprocess = function(audioProcessingEvent) {
+        let outputBuffer = audioProcessingEvent.outputBuffer;
+        let channelData = outputBuffer.getChannelData(0);
+        let elapsed = (Date.now() - startTime) / 1000;
+
+        for (let sample = 0; sample < outputBuffer.length; sample++) {
+            if (elapsed < 30) {
+                // Monoxide Phase Bytebeat
+                channelData[sample] = (((t * (t >> 5 | t >> 8)) >> (t >> 16)) & 255) / 128 - 1;
+            } else if (elapsed < 60) {
+                // Hydrogen Phase Bytebeat (Glitched/Sideways)
+                channelData[sample] = (((t * 5 & t >> 7) | (t * 3 & t >> 10)) & 255) / 128 - 1;
+            } else {
+                channelData[sample] = 0;
+            }
+            t++;
+        }
+    };
+
+    scriptNode.connect(audioCtx.destination);
+}
+
+function loop() {
+    let elapsed = (Date.now() - startTime) / 1000;
+
+    // End after 60 seconds
+    if (elapsed >= 60) {
+        ctx.fillStyle = '#000000';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        if (audioCtx) audioCtx.close();
+        return;
+    }
+
+    // --- VISUAL EFFECTS ---
+    ctx.save();
+    
+    // Screen Trail Effect: Paint a faint overlay instead of clearing the screen
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.05)';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    let centerX = canvas.width / 2;
+    let centerY = canvas.height / 2;
+
+    if (elapsed < 30) {
+        // PHASE 1: Slowly Spinning Spiral
+        ctx.translate(centerX, centerY);
+        ctx.rotate(elapsed * 0.5); // Spin speed
+        
+        ctx.strokeStyle = '#00FF00'; // Classic Monoxide Green
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        for (let i = 0; i < 720; i++) {
+            let angle = 0.1 * i;
+            let r = 0.5 * i; // Spiral size growth
+            let x = r * Math.cos(angle);
+            let y = r * Math.sin(angle);
+            if (i === 0) ctx.moveTo(x, y);
+            else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+
+    } else {
+        // PHASE 2: Zoom Out, Rainbow, and Sideways Glitch
+        let zoomTime = elapsed - 30;
+        let scale = Math.max(0.1, 1 - (zoomTime * 0.02)); // Slowly scale down
+        
+        // Horizontal Glitch offset (Sideways shift)
+        let sidewaysShift = Math.sin(elapsed * 20) * 30; 
+        
+        ctx.translate(centerX + sidewaysShift, centerY);
+        ctx.scale(scale, scale);
+
+        // Pick rainbow color based on the current second
+        let colorIndex = Math.floor(zoomTime) % rainbowColors.length;
+        ctx.strokeStyle = rainbowColors[colorIndex];
+        ctx.lineWidth = 5;
+
+        // Draw spinning rainbow spiral
+        ctx.rotate(elapsed * 1.5); // Spins faster during chaos phase
+        ctx.beginPath();
+        for (let i = 0; i < 1000; i++) {
+            let angle = 0.08 * i;
+            let r = 0.8 * i;
+            let x = r * Math.cos(angle);
+            let y = r * Math.sin(angle);
+            if (i === 0) ctx.moveTo(x, y);
+            else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+    }
+
+    ctx.restore();
+    animationFrameId = requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>
